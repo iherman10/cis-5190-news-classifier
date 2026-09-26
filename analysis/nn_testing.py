@@ -22,6 +22,7 @@ import pandas as pd
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
+import portfolio_charts as pc
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, f1_score, classification_report
@@ -29,6 +30,12 @@ from sklearn.preprocessing import StandardScaler
 
 from preprocess import prepare_data, clean_hed, extract_style, STYLE_FEATURE_NAMES
 
+
+pc.apply()
+
+#________
+_here = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
+FIG_DIR = os.path.join(os.path.dirname(_here), "figures")
 
 RANDOM_STATE = 42
 torch.manual_seed(RANDOM_STATE)
@@ -382,24 +389,34 @@ print(neural_results.to_string(index=False))
 
 # -- Training curves -----------------------------------------------------------
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+fig, axes = pc.figure(1, 2, aspect=0.5, sharey=True)
+MODEL_LABELS = {"Neural_Text": "Text only", "Neural_Hybrid": "Text + style"}
+colors = pc.palette(2)
 
-for ax, history, name in zip(
+for ax, metric, metric_label in zip(
     axes,
-    [history_text, history_hybrid],
-    ["Neural_Text", "Neural_Hybrid"],
+    ["f1_mean", "acc_mean"],
+    ["Validation macro F1", "Validation accuracy"],
 ):
-    ax.plot(history["epoch"], history["f1_mean"],  label="Val Macro F1")
-    ax.plot(history["epoch"], history["acc_mean"], label="Val Accuracy")
-    ax.set_title(name)
+    for history, name, color in zip(
+        [history_text, history_hybrid], ["Neural_Text", "Neural_Hybrid"], colors
+    ):
+        ax.plot(history["epoch"], history[metric], color=color, label=MODEL_LABELS[name])
+    ax.set_title(metric_label)
     ax.set_xlabel("Epoch")
-    ax.set_ylabel("Score")
     ax.set_ylim(0.5, 1.0)
-    ax.legend()
-    ax.grid(True, alpha=0.3)
+    ax.set_xlim(right=history_hybrid["epoch"].max() + 5)
+    ax.set_xticks(np.arange(3, history_hybrid["epoch"].max() + 1, 3))
+    pc.label_lines(ax)
+axes[0].set_ylabel("Score")
 
-plt.suptitle("Training Curves — Learned Embeddings + MLP", fontsize=13)
-plt.tight_layout()
+pc.title(
+    fig,
+    "Style features lift the neural model's plateau slightly",
+    "Learned embeddings + MLP, scored on the held-out split after each epoch",
+)
+pc.note(fig, "Training stops after 5 epochs without a gain in validation F1.")
+pc.save(fig, os.path.join(FIG_DIR, "nn_training_curves"))
 plt.show()
 # We see both models converge nicely with plateaus, likely in part 
 # due to dropout and early stopping. 

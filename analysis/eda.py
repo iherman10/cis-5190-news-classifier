@@ -17,7 +17,65 @@ import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 import random
 import matplotlib.pyplot as plt
+import portfolio_charts as pc
+
+sys.path.insert(0, os.path.join(REPO_ROOT, "analysis"))
+from chart_targets import save_chart
 from preprocess import extract_style, prepare_data, STYLE_FEATURE_NAMES
+
+pc.apply()
+
+#________
+SOURCE_ORDER = ["FoxNews", "NBC"]
+SOURCE_LABELS = {"FoxNews": "Fox News", "NBC": "NBC"}
+
+
+def plot_length_by_source(df, filename, title, subtitle):
+    save_chart(lambda: draw_length_by_source(df, title, subtitle),
+               f"figures/{filename}", paper=True)
+
+
+def draw_length_by_source(df, title, subtitle):
+    #________
+    fig, (ax_hist, ax_box) = pc.figure(
+        2, 1, aspect=0.75, sharex=True, gridspec_kw={"height_ratios": [3, 1]}
+    )
+    colors = dict(zip(SOURCE_ORDER, pc.palette(len(SOURCE_ORDER))))
+    lo, hi = df["hed_len"].min(), df["hed_len"].max()
+    width = max(1, round((hi - lo) / 30))
+    edges = np.arange(lo - 0.5, hi + width + 0.5, width)
+
+    # distribution
+    for source in SOURCE_ORDER:
+        lengths = df.loc[df["source"] == source, "hed_len"]
+        ax_hist.hist(lengths, bins=edges, color=colors[source], alpha=0.22,
+                     histtype="stepfilled", linewidth=0)
+        ax_hist.hist(lengths, bins=edges, color=colors[source], histtype="step",
+                     linewidth=1.4, label=SOURCE_LABELS[source])
+    ax_hist.set_ylabel("Headlines")
+    ax_hist.yaxis.set_major_formatter(lambda v, _: f"{v:,.0f}")
+    ax_hist.legend(loc="upper right")
+
+    # characters boxplot
+    groups = [df.loc[df["source"] == s, "hed_len"] for s in SOURCE_ORDER]
+    box = ax_box.boxplot(
+        groups, orientation="horizontal", widths=0.55, patch_artist=True,
+        tick_labels=[SOURCE_LABELS[s] for s in SOURCE_ORDER],
+        medianprops={"color": pc.ink(), "linewidth": 1.4},
+        whiskerprops={"color": pc.ink("muted")}, capprops={"color": pc.ink("muted")},
+        flierprops={"marker": "o", "markersize": 2.5, "markerfacecolor": pc.context(),
+                    "markeredgecolor": "none"},
+    )
+    for patch, source in zip(box["boxes"], SOURCE_ORDER):
+        patch.set(facecolor=colors[source], alpha=0.35, edgecolor=colors[source])
+    ax_box.invert_yaxis()
+    ax_box.grid(axis="y", visible=False)
+    ax_box.set_xlabel("Headline length (characters)")
+
+    pc.title(fig, title, subtitle)
+    pc.note(fig, "Box: median and interquartile range; whiskers 1.5 × IQR; dots are outliers.")
+    return fig
+
 
 news_df_raw = pd.read_csv("data/expanded_headlines.csv")
 print(f"Raw dataset: {len(news_df_raw)} headlines")
@@ -196,25 +254,13 @@ print(
 )
 
 # Plot
-fig, axes = plt.subplots(1, 2, figsize=(10, 4), gridspec_kw={"width_ratios": [5, 3]})
-
-# distribution
-for source, grp in english_df.groupby("source"):
-    axes[0].hist(grp["hed_len"], bins=30, alpha=0.6, label=source)
-axes[0].set_xlabel("Headline character length")
-axes[0].set_ylabel("Count")
-axes[0].set_title("Headline Length Distribution by Source")
-axes[0].legend()
-
-# characters boxplot
-english_df.boxplot(column="hed_len", by="source", ax=axes[1], widths=0.18)
-axes[1].set_title("Headline Length by Source")
-axes[1].set_xlabel("Source")
-axes[1].set_ylabel("Characters")
-
-plt.suptitle("")  # suppress super title
-plt.tight_layout()
-plt.show()
+plot_length_by_source(
+    english_df,
+    "headline_length_raw",
+    "Fox headlines run longer, apart from a cluster of very short non-headlines",
+    f"Headline length by outlet before the cleaning filters, "
+    f"{len(english_df):,} English headlines",
+)
 
 # -----------------------------------------------------------------------------
 # INSPECT SHORT HEADLINES
@@ -387,25 +433,13 @@ print(processed_df.groupby("source")["hed_len"].describe())
 # NBC      14553.0  72.377517  17.990908  25.0  58.0  73.0  86.0  139.0
 
 # Plot
-fig, axes = plt.subplots(1, 2, figsize=(10, 4), gridspec_kw={"width_ratios": [5, 3]})
-
-# distribution
-for source, grp in processed_df.groupby("source"):
-    axes[0].hist(grp["hed_len"], bins=30, alpha=0.6, label=source)
-axes[0].set_xlabel("Headline character length")
-axes[0].set_ylabel("Count")
-axes[0].set_title("Cleaned Headline Length Distribution by Source")
-axes[0].legend()
-
-# characters boxplot
-processed_df.boxplot(column="hed_len", by="source", ax=axes[1], widths=0.18)
-axes[1].set_title("Cleaned Headline Length by Source")
-axes[1].set_xlabel("Source")
-axes[1].set_ylabel("Characters")
-
-plt.suptitle("")  # suppress super title
-plt.tight_layout()
-plt.show()
+plot_length_by_source(
+    processed_df,
+    "headline_length_cleaned",
+    "After cleaning, Fox headlines still run about 11 characters longer",
+    f"Headline length by outlet after prepare_data() filters (25–140 characters), "
+    f"{len(processed_df):,} headlines",
+)
 
 # We see clearly that both sources now have roughly normal, right-skewed
 # distributions within the bounded range we specified.

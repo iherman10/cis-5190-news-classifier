@@ -47,6 +47,12 @@ from sklearn.preprocessing import FunctionTransformer, MaxAbsScaler
 # from xgboost import XGBClassifier  # leaderboard env lacks xgboost
 import joblib
 import matplotlib.pyplot as plt
+import portfolio_charts as pc
+
+sys.path.insert(0, os.path.join(REPO_ROOT, "analysis"))
+from chart_targets import save_chart
+
+pc.apply()
 
 # =============================================================================
 # 1. BASELINE MODEL
@@ -262,46 +268,76 @@ def cached_eval(cache_path, pipeline_dictionary, X, y, cv=5):
     return results
 
 
-# Side-by-side bar chart of macro-F1 vs accuracy (with std error bars) across
-# pipelines, sorted by F1 — visual companion to the eval_results DataFrame.
-def plot_f1_acc_comparison(results):
-    df = pd.DataFrame(results).sort_values("f1_mean", ascending=False)
-    x = np.arange(len(df))
-    width = 0.35
+#________
+PRETTY_NAMES = {
+    "Baseline": "Baseline",
+    "Cleaned": "Cleaned",
+    "Optimized_v2": "Optimized v2",
+    "Optimized_v2_tokenized": "Optimized v2 tokenized",
+    "V3_char_grams": "Char n-grams (v3)",
+    "Hybrid": "Hybrid",
+    "Hybrid_v1": "Hybrid v1",
+    "Hybrid_v2_style": "Hybrid v2 + style",
+    "logistic_regression": "Logistic regression",
+    "linear_svc": "Linear SVC",
+    "sgd": "SGD",
+    "knn": "KNN",
+    "decision_tree": "Decision tree",
+    "random_forest": "Random forest",
+    "adaboost": "AdaBoost",
+    "multinomial_nb": "Multinomial NB",
+    "complement_nb": "Complement NB",
+    "Ensemble_Soft_3": "Soft vote (LR, SGD, RF)",
+    "Ensemble_Soft_4": "Soft vote (all 4, calibrated)",
+    "Ensemble_Stack": "Stacking ensemble",
+}
 
-    fig, ax = plt.subplots(figsize=(12, 6))
-    ax.bar(
-        x - width / 2,
-        df["f1_mean"],
-        width,
-        yerr=df["f1_std"],
-        label="Macro F1",
-        capsize=4,
+
+def pretty(name):
+    return PRETTY_NAMES.get(name, name.replace("_", " "))
+
+
+#________
+def plot_f1_acc_comparison(results, path, title, subtitle=None, formats=("png",)):
+    df = pd.DataFrame(results).sort_values("f1_mean")
+    y = np.arange(len(df))
+    f1_color, acc_color = pc.palette(2)
+
+    fig, ax = pc.figure(aspect=0.25 + 0.055 * len(df))
+    ax.errorbar(
+        df["f1_mean"], y + 0.13, xerr=df["f1_std"], fmt="o", color=f1_color,
+        markeredgecolor=pc.background(), label="Macro F1",
     )
-    ax.bar(
-        x + width / 2,
-        df["acc_mean"],
-        width,
-        yerr=df["acc_std"],
-        label="Accuracy",
-        capsize=4,
+    ax.errorbar(
+        df["acc_mean"], y - 0.13, xerr=df["acc_std"], fmt="o", color=acc_color,
+        markeredgecolor=pc.background(), label="Accuracy",
     )
-    ax.set_xticks(x)
-    ax.set_xticklabels(df["pipeline"], rotation=45, ha="right")
-    ax.set_ylim(0, 1)
-    ax.set_ylabel("Score")
-    ax.set_title("Pipeline Comparison")
-    ax.legend()
-    plt.tight_layout()
+    ax.set_yticks(y, [pretty(n) for n in df["pipeline"]])
+    ax.set_ylim(-0.6, len(df) - 0.4)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", visible=True)
+    ax.margins(x=0.04)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{v:.2f}")
+    ax.set_xlabel("Score (mean of 5 cross-validation folds)")
+    ax.legend(
+        handles=[
+            plt.Line2D([], [], marker="o", ls="", color=c, markeredgecolor=pc.background())
+            for c in (f1_color, acc_color)
+        ],
+        labels=["Macro F1", "Accuracy"],
+        loc="lower right",
+    )
+    pc.title(fig, title, subtitle)
+    pc.note(fig, "Whiskers: ±1 standard deviation across folds.")
+    pc.save(fig, path, formats=formats)
     plt.show()
 
 
 # Fit each pipeline on the training split and overlay ROC curves on the held-out
 # test set, falling back to decision_function for classifiers without predict_proba
 # (e.g. LinearSVC).
-def plot_roc_curves(pipelines_dict, X_train, y_train, X_test, y_test):
-    fig, ax = plt.subplots(figsize=(10, 7))
-
+def roc_rows(pipelines_dict, X_train, y_train, X_test, y_test):
+    rows = []
     for name, pipe in pipelines_dict.items():
         fitted = clone(pipe).fit(X_train, y_train)
 
@@ -311,16 +347,73 @@ def plot_roc_curves(pipelines_dict, X_train, y_train, X_test, y_test):
             scores = fitted.decision_function(X_test)
 
         fpr, tpr, _ = roc_curve(y_test, scores)
-        roc_auc = auc(fpr, tpr)
-        ax.plot(fpr, tpr, label=f"{name} (AUC = {roc_auc:.3f})")
+        rows.append((name, fpr, tpr, auc(fpr, tpr)))
+    return rows
 
-    ax.plot([0, 1], [0, 1], "k--")
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
-    ax.set_title("ROC Curves")
-    ax.legend(loc="lower right")
-    plt.tight_layout()
-    plt.show()
+
+#________
+def cached_roc_rows(cache_path, pipelines_dict, X_train, y_train, X_test, y_test):
+    if cache_path is not None and os.path.exists(cache_path):
+        return joblib.load(cache_path)
+    rows = roc_rows(pipelines_dict, X_train, y_train, X_test, y_test)
+    if cache_path is not None:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        joblib.dump(rows, cache_path)
+    return rows
+
+
+def plot_roc_curves(
+    pipelines_dict, X_train, y_train, X_test, y_test,
+    path, title, subtitle=None, highlight=None, formats=("png",),
+    cache_path=None, paper=False,
+):
+    rows = cached_roc_rows(cache_path, pipelines_dict, X_train, y_train, X_test, y_test)
+
+    #________
+    highlight = list(highlight) if highlight is not None else [r[0] for r in rows]
+    rest = [r for r in rows if r[0] not in highlight]
+    save_chart(lambda: draw_roc_curves(rows, rest, highlight, title, subtitle),
+               path, paper=paper, formats=formats)
+
+
+#________
+def draw_roc_curves(rows, rest, highlight, title, subtitle):
+    colors = dict(zip(highlight, pc.palette(len(highlight))))
+    fig, ax = pc.figure(aspect=0.75)
+    ax.plot([0, 1], [0, 1], color=pc.ink("muted"), lw=0.9, zorder=1)
+    ax.text(
+        0.72, 0.72, "Chance", rotation=45, rotation_mode="anchor",
+        transform_rotates_text=True, ha="center", va="bottom",
+        fontsize=8, color=pc.ink("muted"),
+    )
+    for name, fpr, tpr, roc_auc in rest:
+        ax.plot(fpr, tpr, color=pc.context(), lw=0.8, zorder=2)
+    for name in reversed(highlight):
+        _, fpr, tpr, roc_auc = next(r for r in rows if r[0] == name)
+        ax.plot(fpr, tpr, color=colors[name], zorder=3,
+                label=f"{pretty(name)} (AUC {roc_auc:.3f})")
+
+    handles, labels = ax.get_legend_handles_labels()
+    handles, labels = handles[::-1], labels[::-1]
+    if rest:
+        aucs = [r[3] for r in rest]
+        handles.append(plt.Line2D([], [], color=pc.context(), lw=1.6))
+        labels.append(
+            f"Other {len(rest)} models (AUC {min(aucs):.3f}–{max(aucs):.3f})"
+            if len(rest) > 1 else f"{pretty(rest[0][0])} (AUC {aucs[0]:.3f})"
+        )
+    ax.legend(handles, labels, loc="lower right")
+
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1.01)
+    ax.grid(axis="x", visible=True)
+    ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("False positive rate (NBC headlines flagged as Fox)")
+    ax.set_ylabel("True positive rate (Fox headlines caught)")
+    pc.title(fig, title, subtitle)
+    pc.note(fig, "Each model trained on the training split and scored on the 20% held-out test split.")
+    return fig
 
 
 # --- Pipeline Definitions ----------------------------------------------------
@@ -485,7 +578,12 @@ print(pipeline_results.to_string(index=False))
 #                Cleaned   0.5792  0.0053    0.6100   0.0047
 
 # Visualize comparisons
-plot_f1_acc_comparison(pipeline_results)
+plot_f1_acc_comparison(
+    pipeline_results,
+    "figures/f1_accuracy_feature_pipelines",
+    "Word and character n-grams plus style features make the strongest pipeline",
+    "Macro F1 and accuracy for 8 feature pipelines, each feeding logistic regression",
+)
 
 # --- 4b. Top Features ---------------------------------------------------------
 
@@ -634,8 +732,20 @@ print(classifier_results.to_string(index=False))
 #                 knn   0.6523  0.0074    0.6594   0.0066
 
 # Visualize comparisons
-plot_f1_acc_comparison(classifier_results)
-plot_roc_curves(classifier_pipelines, X_train, y_train, X_test, y_test)
+plot_f1_acc_comparison(
+    classifier_results,
+    "figures/f1_accuracy_classifier_sweep",
+    "Linear models lead the classifier sweep; single trees, AdaBoost and KNN trail",
+    "Macro F1 and accuracy for 9 classifiers on the tuned Hybrid v2 + style features",
+)
+plot_roc_curves(
+    classifier_pipelines, X_train, y_train, X_test, y_test,
+    "figures/roc_classifier_sweep",
+    "Logistic regression and SGD separate the outlets best",
+    "ROC curves for 9 classifiers on the tuned Hybrid v2 + style features",
+    highlight=["logistic_regression", "sgd", "linear_svc", "random_forest"],
+    cache_path="cache/new_filters_features/roc_classifier_sweep.pkl",
+)
 
 
 # =============================================================================
@@ -961,13 +1071,26 @@ tuned_eval = cached_eval(
 )
 
 comparison_results = pd.concat([tuned_eval, ensemble_results], ignore_index=True)
-plot_f1_acc_comparison(comparison_results)
+plot_f1_acc_comparison(
+    comparison_results,
+    "figures/f1_accuracy_tuned_and_ensembles",
+    "Stacking tops the field, but only 0.6 F1 points ahead of tuned SGD",
+    "Macro F1 and accuracy for 4 tuned classifiers and 3 ensembles",
+)
 
 comparison_pipelines = {
     **tuned_pipelines,
     **{k: v for k, v in pipelines.items() if k.startswith("Ensemble_")},
 }
-plot_roc_curves(comparison_pipelines, X_train, y_train, X_test, y_test)
+plot_roc_curves(
+    comparison_pipelines, X_train, y_train, X_test, y_test,
+    "figures/roc_tuned_and_ensembles",
+    "Ensembles add less than a point of AUC over the best single model",
+    "ROC curves for 4 tuned classifiers and 3 ensembles",
+    highlight=["Ensemble_Stack", "sgd"],
+    cache_path="cache/new_filters_features/roc_tuned_and_ensembles.pkl",
+    paper=True,
+)
 
 
 # =============================================================================
