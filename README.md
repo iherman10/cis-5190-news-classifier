@@ -41,10 +41,19 @@ The grading backend imports `preprocess.py` and `model.py`:
 `model.pt` is a `torch.save({"pipeline_bytes": ...})` container wrapping the
 joblib-pickled sklearn pipeline — the backend only accepts `.pt`.
 
+## Setup
+
+Dependencies are managed with [uv](https://docs.astral.sh/uv/) (Python 3.13,
+pinned in `uv.lock`). Create the virtual environment in `.venv/`:
+
+```bash
+uv sync
+```
+
 ## Usage
 
 Retrain on the expanded dataset (overwrites `model.pt`):
 
 ```bash
-python model.py
+uv run python model.py
 ```

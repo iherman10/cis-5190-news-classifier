@@ -6,3 +6,4 @@ __pycache__/
 model.joblib
 model.pt
 cache/baseline_data/baseline_data_performance.md
+.vscode/

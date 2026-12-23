@@ -1,0 +1,21 @@
+[project]
+name = "cis-5190-news-classifier"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "beautifulsoup4==4.14.3",
+    "joblib==1.5.3",
+    "lxml>=6.1.3",
+    "matplotlib==3.10.8",
+    "numpy==2.4.2",
+    "pandas==3.0.1",
+    "requests==2.32.5",
+    "scikit-learn==1.8.0",
+    "scipy==1.17.1",
+    "torch==2.10.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipykernel>=7.3.0",
+]
