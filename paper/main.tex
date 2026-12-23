@@ -233,7 +233,7 @@ Test accuracy (0.8119) tracks the CV macro F1 of the same pipeline (0.8030) clos
 % Figure 2 top 10 features -----
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.75\linewidth]{top features.png}
+    \includegraphics[width=0.75\linewidth]{figures/top_features.png}
     \caption{Top 10 features by absolute weight for the tuned LR pipeline.}
     \label{fig:feature_weights}
 \end{figure}
@@ -278,14 +278,14 @@ Isaac drove our data collection strategy, optimized model performance through cl
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.8\linewidth]{before hed length.png}
+    \includegraphics[width=0.8\linewidth]{figures/headline_length_raw.png}
     \caption{Headline length distribution by source before cleaning. \\Note the cluster of very short Fox headlines (bylines, page titles) and the long right tail from Fox News Radio and other streaming/video episode titles.}
     \label{fig:length_before}
 \end{figure}
 \vspace{4mm}
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.8\linewidth]{after hed length.png}
+    \includegraphics[width=0.8\linewidth]{figures/headline_length_cleaned.png}
     \caption{Headline length distribution by source after cleaning. \\Both sources now follow approximately normal distributions within the 25–140 character range. Fox headlines remain slightly longer on average, consistent with the Cramer's V = 0.333 reported in Table~\ref{tab:style_features}.}
     \label{fig:length_after}
 \end{figure}
